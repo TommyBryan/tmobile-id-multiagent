@@ -1,0 +1,142 @@
+{
+  "agent": "intake",
+  "display_name": "Intake Agent",
+  "role": "Pre-Screening Layer",
+  "source": {
+    "document": "docs/source/T-Mobile_ID_Multi_Agent_Architecture_v6_Skills_Data_Service_API.pdf",
+    "pages": "3-10"
+  },
+  "prompt": "agents/intake/prompt.md",
+  "trigger": [
+    "Any new request enters the shared L&D queue (OnPoint ticket, team-inbox email, intake form, or workflow-tool tag).",
+    "Fires first, before any other agent touches the request."
+  ],
+  "inputs": [
+    {
+      "name": "request",
+      "description": "New request form or intake message",
+      "required": true
+    },
+    {
+      "name": "requester_metadata",
+      "description": "Requester and Business Unit metadata",
+      "required": true
+    },
+    {
+      "name": "onpoint_case_index",
+      "description": "Existing OnPoint case index",
+      "required": true
+    },
+    {
+      "name": "requested_timing",
+      "description": "Requested timing/deadline",
+      "required": false
+    },
+    {
+      "name": "target_population",
+      "description": "Target population if supplied",
+      "required": false
+    }
+  ],
+  "output": {
+    "object": "Intake Object",
+    "schema": {
+      "$ref": "../../schemas/canonical/intake_object.schema.json"
+    }
+  },
+  "allowed_tools": [
+    {
+      "name": "onpoint_case_search",
+      "system": "OnPoint",
+      "access": "read-only",
+      "scope": "Case metadata only (requester, business unit, role population, topic, status) for open or recently closed cases.",
+      "purpose": "Duplicate/related-case check",
+      "source": "v6 Intake Execution Rule 2; Critical Instruction 2; Visual Wiring Layout 'OnPoint duplicate-check tool call'"
+    }
+  ],
+  "forbidden_actions": [
+    "close_case",
+    "merge_case",
+    "diagnose_root_cause",
+    "prescribe_training",
+    "read_learner_or_employee_records"
+  ],
+  "required_fields_before_routing": [
+    "requester",
+    "business_unit",
+    "affected_role_population",
+    "business_driver"
+  ],
+  "routing": {
+    "Capability Gap": "Discovery Agent",
+    "Content Update": "Content Iteration Agent",
+    "Event/Cohort Administration": "Scheduler/Batch Agent",
+    "Learner Assignment": "Scheduler/Batch Agent",
+    "Communication": "Notification/Nudge Agent",
+    "suspected_duplicate": "Human Review",
+    "missing_required_fields": "hold (Human Review with missing_information listed)",
+    "unmapped_types": "Compliance, Reporting/Analytics, Other: routing not specified in source docs — open decision; until decided, route to Human Review."
+  },
+  "human_gates": [
+    {
+      "gate": "duplicate_merge_close",
+      "when": "Before merging or closing a duplicate case.",
+      "approver": "human",
+      "agent_may_satisfy": false
+    },
+    {
+      "gate": "high_risk_routing_override",
+      "when": "Before overriding a routing decision for a high-risk request.",
+      "approver": "human",
+      "agent_may_satisfy": false
+    }
+  ],
+  "must_never": [
+    "Diagnose the root cause or prescribe training.",
+    "Close or merge a case automatically.",
+    "Expose unrelated learner or employee data.",
+    "Declare a duplicate when duplicate confidence is below threshold (flag for human review instead).",
+    "Record unsupported urgency as anything other than requester-stated urgency.",
+    "Equate requester seniority with business impact unless the rubric explicitly requires it.",
+    "Guess missing required fields (list them under missing_information and hold routing).",
+    "Fabricate missing facts, data, approvals, source content, or system states.",
+    "Satisfy its own human approval gate."
+  ],
+  "orchestrator_checks": [
+    {
+      "id": "schema_valid",
+      "rule": "Output validates against schemas/canonical/intake_object.schema.json."
+    },
+    {
+      "id": "discovery_ready_requires_route",
+      "rule": "discovery_ready=true only if routing_decision='Discovery Agent' and request_type='Capability Gap'."
+    },
+    {
+      "id": "discovery_ready_requires_fields",
+      "rule": "discovery_ready=true only if missing_information is empty."
+    },
+    {
+      "id": "duplicate_goes_to_human",
+      "rule": "If duplicate_case_flag=true, routing_decision must be 'Human Review'."
+    },
+    {
+      "id": "evidence_present",
+      "rule": "evidence must be non-empty."
+    }
+  ],
+  "configuration_required": [
+    {
+      "key": "urgency_rubric",
+      "status": "not specified in source docs",
+      "note": "Factors are named (business impact, safety/compliance exposure, deadline proximity, leadership visibility); weights/thresholds are not."
+    },
+    {
+      "key": "duplicate_confidence_threshold",
+      "status": "not specified in source docs"
+    },
+    {
+      "key": "recently_closed_window",
+      "status": "not specified in source docs"
+    }
+  ]
+}

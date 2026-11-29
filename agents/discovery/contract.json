@@ -1,0 +1,211 @@
+{
+  "agent": "discovery",
+  "display_name": "Discovery Agent",
+  "role": "Anchor/Diagnosis Agent",
+  "source": {
+    "document": "docs/source/T-Mobile_ID_Multi_Agent_Architecture_v6_Skills_Data_Service_API.pdf",
+    "pages": "3, 10-17, 26-27"
+  },
+  "prompt": "agents/discovery/prompt.md",
+  "trigger": [
+    "Intake routes a request classified as Capability Gap (discovery_ready=true), with the CA meeting transcript attached or linked.",
+    "Analytics & Impact Agent feeds back a closed-loop insight for a previously addressed population."
+  ],
+  "inputs": [
+    {
+      "name": "intake_object",
+      "required": true,
+      "must_be": "approved",
+      "schema": {
+        "$ref": "../../schemas/canonical/intake_object.schema.json"
+      }
+    },
+    {
+      "name": "ca_transcript",
+      "description": "CA meeting transcript and notes",
+      "required": true
+    },
+    {
+      "name": "skill_gap_evidence_record",
+      "required": false,
+      "when": "available",
+      "schema": {
+        "$ref": "../../schemas/canonical/skill_gap_evidence_record.schema.json"
+      }
+    },
+    {
+      "name": "learner_context_object",
+      "required": false,
+      "when": "available",
+      "schema": {
+        "$ref": "../../schemas/canonical/learner_context_object.schema.json"
+      }
+    },
+    {
+      "name": "business_evidence",
+      "description": "Relevant business evidence, SOPs, metrics, or prior cases",
+      "required": false
+    }
+  ],
+  "output": {
+    "object": "Diagnosis Object",
+    "schema": {
+      "$ref": "../../schemas/canonical/diagnosis_object.schema.json"
+    },
+    "owner": "discovery",
+    "canonical": true
+  },
+  "sub_agents": [
+    "transcript_evidence_extractor",
+    "diagnostic_questioner",
+    "root_cause_classifier",
+    "diagnosis_compiler"
+  ],
+  "allowed_tools": [
+    {
+      "name": "get_skill_evidence",
+      "provider": "Skills Data Service (app/, POST /v1/skills/evidence)",
+      "signature": "get_skill_evidence(case_id, population_id, role, business_unit?, business_problem, desired_behavior?, relevant_skill_domains?) -> SkillGapEvidenceRecord",
+      "returns": {
+        "$ref": "../../schemas/canonical/skill_gap_evidence_record.schema.json"
+      },
+      "access": "read-only, case-scoped, aggregate/population-level only",
+      "call_when": "The affected role population is established and skills evidence can materially affect the diagnosis.",
+      "source": "v6 §13, §13.1, §14"
+    },
+    {
+      "name": "get_learner_context",
+      "provider": "Learner Data Agent (not yet built — step 3)",
+      "returns": {
+        "$ref": "../../schemas/canonical/learner_context_object.schema.json"
+      },
+      "access": "read-only, case-scoped, minimum necessary",
+      "call_when": "Target population identified; runs in parallel with get_skill_evidence (Orchestrator fan-out/fan-in).",
+      "source": "v6 Discovery Critical Instruction 2; Wiring / Hand-off Notes"
+    }
+  ],
+  "skill_evidence_handling": {
+    "success": "Use as one evidence source, not as automatic diagnosis.",
+    "partial": "Surface limitations and reduce reliance/confidence.",
+    "insufficient_evidence": "Do not infer missing gaps; continue only if other evidence is sufficient, otherwise pause for clarification/human review.",
+    "diagnostic_evidence_ready_false": "Do not infer missing skills.",
+    "http_403": "Stop; do not broaden access automatically.",
+    "http_404": "Route to role/population mapping review.",
+    "ambiguous_mapping": "Route to mapping review rather than querying a broader population."
+  },
+  "allowed_root_cause_types": [
+    "knowledge",
+    "skill",
+    "motivation",
+    "process",
+    "tools_technology",
+    "environment",
+    "leadership",
+    "communication",
+    "policy",
+    "role_clarity",
+    "incentives",
+    "mixed",
+    "insufficient_evidence"
+  ],
+  "verdicts": {
+    "PROCEED": "Confident this is a real training gap with enough evidence to brief.",
+    "HITL": "Uncertain — more information or human judgment needed.",
+    "REDIRECT": "Not a training problem; communication, process, or tool issue instead."
+  },
+  "human_gates": [
+    {
+      "gate": "diagnosis_acceptance",
+      "when": "Diagnosis complete — before the Brief-Writer may create the Learning Solution Brief.",
+      "approver": "human",
+      "agent_may_satisfy": false,
+      "blocks": [
+        "brief_writer"
+      ]
+    },
+    {
+      "gate": "gaps_to_clarify",
+      "when": "open_questions (Section 8 'Gaps to Clarify with CA') is non-empty.",
+      "approver": "CA/ISD lead",
+      "agent_may_satisfy": false,
+      "action": "Orchestrator pauses and routes back for clarification."
+    },
+    {
+      "gate": "contradictory_or_high_risk_diagnosis",
+      "when": "Diagnosis is contradictory or high-risk (Critical Rule 9).",
+      "approver": "human",
+      "agent_may_satisfy": false
+    }
+  ],
+  "must_never": [
+    "Assume training is the solution.",
+    "Shortcut to a conclusion from the transcript alone without running the full question chain.",
+    "Finalize root-cause classification without both Skills Data Service and Learner Data evidence (or a recorded reason they are unavailable).",
+    "Confirm a learning intervention before ruling out non-training causes.",
+    "Force a classification when the root cause remains ambiguous (list it under open_questions).",
+    "Let skill evidence alone determine that training is required.",
+    "Infer missing skills when diagnostic_evidence_ready=false.",
+    "Infer protected or sensitive traits.",
+    "Invent answers to missing critical evidence (output targeted questions instead).",
+    "Introduce new facts in the Diagnosis Compiler.",
+    "Accept a stakeholder's modality assumption without flagging it.",
+    "Request individual-level employee data, or broaden population access after a 403 or ambiguous mapping.",
+    "Satisfy its own Diagnosis approval gate."
+  ],
+  "orchestrator_checks": [
+    {
+      "id": "schema_valid",
+      "rule": "Output validates against schemas/canonical/diagnosis_object.schema.json."
+    },
+    {
+      "id": "root_cause_type_allowed",
+      "rule": "Every root_causes[].type must be one of allowed_root_cause_types. The canonical schema lists these values only in the field description (no enum), so this check enforces them."
+    },
+    {
+      "id": "input_intake_ready",
+      "rule": "Do not invoke Discovery unless intake_object.discovery_ready=true and request_type='Capability Gap'."
+    },
+    {
+      "id": "request_id_lineage",
+      "rule": "diagnosis.request_id must equal intake_object.request_id."
+    },
+    {
+      "id": "verdict_prefix",
+      "rule": "recommended_next_step must start with PROCEED, HITL, or REDIRECT."
+    },
+    {
+      "id": "open_questions_force_hitl",
+      "rule": "If open_questions has real entries (not empty / 'None'), verdict must not be PROCEED and the case pauses at gaps_to_clarify."
+    },
+    {
+      "id": "insufficient_evidence_not_proceed",
+      "rule": "If any root_causes[].type='insufficient_evidence', verdict must not be PROCEED."
+    },
+    {
+      "id": "redirect_no_learning",
+      "rule": "If verdict is REDIRECT, learning_intervention_required must be false."
+    },
+    {
+      "id": "no_learning_needs_alternative",
+      "rule": "If learning_intervention_required=false, non_learning_interventions must be non-empty."
+    },
+    {
+      "id": "evidence_present",
+      "rule": "evidence and every root_causes[].evidence must be non-empty."
+    },
+    {
+      "id": "always_stop_at_gate",
+      "rule": "Regardless of verdict, Brief-Writer is not invoked until a human records diagnosis_acceptance."
+    }
+  ],
+  "configuration_required": [
+    {
+      "key": "minimum_evidence_threshold",
+      "status": "not specified in source docs"
+    },
+    {
+      "key": "high_risk_diagnosis_criteria",
+      "status": "not specified in source docs"
+    }
+  ]
+}

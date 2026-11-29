@@ -11,10 +11,14 @@ before writing or changing code.
 tmobile-id-multiagent/
 ├── app/
 │   └── main.py                      # Skills Data Service scaffold, verbatim from v6 §8
+├── agents/
+│   ├── intake/                      # prompt.md (verbatim v6 pp. 3–10) + contract.json
+│   └── discovery/                   # prompt.md (verbatim v6 pp. 3, 10–17, 26–27) + contract.json
 ├── schemas/
 │   └── canonical/                   # JSON Schemas for the 7 canonical objects (verbatim from v6)
 ├── tests/
-│   └── test_canonical_schemas.py    # Checks the 7 schemas are valid Draft 2020-12 (stdlib unittest)
+│   ├── test_canonical_schemas.py    # Checks the 7 schemas are valid Draft 2020-12 (stdlib unittest)
+│   └── test_agent_contracts.py      # Checks agent contracts: $refs resolve, gates not self-satisfiable
 ├── docs/
 │   └── source/                      # The two source PDFs (v6 + v3), plus doc.txt placeholder
 ├── requirements.txt                 # fastapi, uvicorn[standard], pydantic, jsonschema,
@@ -28,8 +32,9 @@ tmobile-id-multiagent/
 └── CLAUDE.md                        # this file
 ```
 
-This repo currently holds the Skills Data Service build plus the canonical schemas. It is not yet
-the full multi-agent mesh; `agents/`, `orchestrator/`, and the other services come later — see
+This repo currently holds the Skills Data Service build, the canonical schemas, and the Intake and
+Discovery agent definitions. It is not yet the full multi-agent mesh; the remaining agents,
+`orchestrator/`, and the other services come later — see
 `project-structure-v2.md` for the planned full-repo tree and what exists vs. what's planned.
 
 ---
@@ -77,9 +82,13 @@ notes two defects in the old v3 contract. Copy schemas from the PDF text, never 
       only `techwolf_query()` and `normalize_and_validate()` raise `NotImplementedError`
 - [x] `schemas/canonical/`: the 7 canonical object schemas, extracted from the v6 PDF and
       cross-checked against the v6 .docx (identical). Tested by `tests/test_canonical_schemas.py`
+- [x] `agents/intake/` and `agents/discovery/`: `prompt.md` (verbatim from v6, checked against the
+      PDF text) + `contract.json` (inputs/outputs `$ref` canonical schemas, allowed tools, human
+      gates, must-never rules, orchestrator checks). Tested by `tests/test_agent_contracts.py`.
+      Source discrepancies are listed under "Implementation notes" at the end of each prompt.md
 - [ ] Agent-specific (non-canonical) output schemas → `schemas/agents/`; Skill Evidence Request
       (v6 §5.4) → `schemas/services/`
-- [ ] No agents, no orchestrator, no Docker yet
+- [ ] No orchestrator, no runnable agents (no LLM runtime chosen), no Docker yet
 
 ---
 
@@ -109,6 +118,12 @@ and this project is being built incrementally, one confirmed layer at a time.
 - The Diagnosis Object schema's `title` in the source doc is
   `"## 5. Learner/Org Context (from Learner Data Agent) JSON Schema"` (a template leak). Kept
   verbatim; annotation only, doesn't affect validation. Fix only if the user decides to.
+- v6 p. 6: the Intake section contains a misplaced "ADDITIONAL EXECUTION / GOVERNANCE RULES" 7–12
+  block that belongs to the Learning Architecture Agent. It is left out of `agents/intake/prompt.md`
+  and should go into `agents/learning_architecture/` when that agent is built.
+- Configuration the docs don't define yet: the Intake urgency rubric weights, the duplicate-confidence
+  threshold, Discovery's minimum evidence threshold and high-risk criteria, and the routing for
+  Compliance / Reporting/Analytics / Other requests (see each `contract.json`).
 - `authorize_request()` must be replaced with real Entra ID app-only token / scope / case
   authorization before the service handles anything real.
 
@@ -126,7 +141,7 @@ orchestrator/                 # code: validates every output against schemas/, e
 ```
 
 1. ~~`schemas/canonical/` — the 7 objects~~ (done)
-2. `agents/intake/` and `agents/discovery/` — `prompt.md` + `contract.json`
+2. ~~`agents/intake/` and `agents/discovery/` — `prompt.md` + `contract.json`~~ (done)
 3. `agents/learner_data/` + the Skills Data Service tool contract for Discovery (v6 §13)
 4. Minimal orchestrator: Intake → Discovery, schema validation, stop at Diagnosis acceptance gate
 5. Remaining agents in lifecycle order
