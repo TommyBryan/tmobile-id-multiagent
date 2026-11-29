@@ -71,17 +71,22 @@
       },
       "access": "read-only, case-scoped, aggregate/population-level only",
       "call_when": "The affected role population is established and skills evidence can materially affect the diagnosis.",
-      "source": "v6 §13, §13.1, §14"
+      "source": "v6 §13, §13.1, §14",
+      "definition": "agents/discovery/tools/get_skill_evidence.json",
+      "request_schema": {
+        "$ref": "../../schemas/services/skill_evidence_request.schema.json"
+      }
     },
     {
       "name": "get_learner_context",
-      "provider": "Learner Data Agent (not yet built — step 3)",
+      "provider": "Learner Data Agent (agents/learner_data/)",
       "returns": {
         "$ref": "../../schemas/canonical/learner_context_object.schema.json"
       },
       "access": "read-only, case-scoped, minimum necessary",
       "call_when": "Target population identified; runs in parallel with get_skill_evidence (Orchestrator fan-out/fan-in).",
-      "source": "v6 Discovery Critical Instruction 2; Wiring / Hand-off Notes"
+      "source": "v6 Discovery Critical Instruction 2; Wiring / Hand-off Notes",
+      "contract": "agents/learner_data/contract.json"
     }
   ],
   "skill_evidence_handling": {

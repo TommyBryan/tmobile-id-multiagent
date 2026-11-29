@@ -364,5 +364,7 @@ verbatim text above has not been changed to resolve them.
    `PROCEED`, `HITL` or `REDIRECT`. See `contract.json` → `orchestrator_checks`.
 4. **The Diagnosis Object schema `title`** is the leaked heading already recorded in
    `schemas/canonical/README.md`. It is annotation only.
-5. **The Learner Data Agent doesn't exist yet.** Discovery's call to it is declared in
-   `contract.json`, but the agent itself is step 3 of the plan.
+5. **Tool definitions.** The Skills Data Service tool is fully specified in
+   `tools/get_skill_evidence.json`, which maps §13's arguments onto the §5.4 request schema
+   `schemas/services/skill_evidence_request.schema.json`. The Learner Data Agent is defined in
+   `agents/learner_data/`.

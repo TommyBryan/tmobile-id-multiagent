@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SkillEvidenceRequest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "requesting_component",
+    "population",
+    "diagnostic_context",
+    "options"
+  ],
+  "properties": {
+    "case_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "requesting_component": {
+      "type": "string",
+      "enum": [
+        "discovery_agent",
+        "brief_writer",
+        "approved_service"
+      ]
+    },
+    "population": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "population_id",
+        "role"
+      ],
+      "properties": {
+        "population_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "business_unit": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostic_context": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "business_problem"
+      ],
+      "properties": {
+        "business_problem": {
+          "type": "string",
+          "minLength": 1
+        },
+        "desired_behavior": {
+          "type": "string"
+        },
+        "relevant_skill_domains": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "aggregate_only",
+        "minimum_population_coverage",
+        "freshness_days",
+        "max_results"
+      ],
+      "properties": {
+        "aggregate_only": {
+          "const": true
+        },
+        "minimum_population_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "freshness_days": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_results": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    }
+  }
+}

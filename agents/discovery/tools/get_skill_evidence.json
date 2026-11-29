@@ -1,0 +1,51 @@
+{
+  "tool": "get_skill_evidence",
+  "description": "Narrow tool exposing the Skills Data Service to the Discovery Agent. Discovery never calls TechWolf directly.",
+  "source": {
+    "document": "docs/source/T-Mobile_ID_Multi_Agent_Architecture_v6_Skills_Data_Service_API.pdf",
+    "sections": "§2-§5 (pp. 18-20), §10-§14 (pp. 26-27)"
+  },
+  "signature": "get_skill_evidence(case_id, population_id, role, business_unit?, business_problem, desired_behavior?, relevant_skill_domains?) -> SkillGapEvidenceRecord",
+  "arguments": {
+    "case_id": {"required": true, "maps_to": "case_id"},
+    "population_id": {"required": true, "maps_to": "population.population_id"},
+    "role": {"required": true, "maps_to": "population.role"},
+    "business_unit": {"required": false, "maps_to": "population.business_unit"},
+    "business_problem": {"required": true, "maps_to": "diagnostic_context.business_problem"},
+    "desired_behavior": {"required": false, "maps_to": "diagnostic_context.desired_behavior"},
+    "relevant_skill_domains": {"required": false, "maps_to": "diagnostic_context.relevant_skill_domains"}
+  },
+  "fixed_by_orchestrator": {
+    "requesting_component": "discovery_agent",
+    "options.aggregate_only": true,
+    "options.minimum_population_coverage": {"config_key": "SKILLS_MIN_POPULATION_COVERAGE", "v6_template_value": 0.65},
+    "options.freshness_days": {"config_key": "SKILLS_FRESHNESS_DAYS", "v6_template_value": 30},
+    "options.max_results": {"config_key": "SKILLS_MAX_RESULTS", "v6_template_value": 10},
+    "_note": "Discovery cannot set options; they come from configuration so the agent cannot widen scope (e.g. aggregate_only=false). The v6 §5.3 template values are examples, not confirmed configuration (CLAUDE.md D8)."
+  },
+  "request": {
+    "method": "POST",
+    "path": "/v1/skills/evidence",
+    "headers": ["Content-Type: application/json", "Authorization: Bearer <internal-service-token>", "X-Correlation-ID: <case/call correlation id>"],
+    "schema": {"$ref": "../../../schemas/services/skill_evidence_request.schema.json"}
+  },
+  "response": {
+    "schema": {"$ref": "../../../schemas/canonical/skill_gap_evidence_record.schema.json"}
+  },
+  "call_when": "The affected role population is established and skills evidence can materially affect the diagnosis. Not merely because a new request exists.",
+  "parallel_with": "get_learner_context (only when both are independent and authorized)",
+  "status_handling": {
+    "200/success": "Use as one evidence source, not as automatic diagnosis.",
+    "200/partial": "Surface limitations and reduce reliance/confidence.",
+    "200/insufficient_evidence": "Do not infer missing gaps; continue only if other evidence is sufficient, otherwise pause for clarification/human review.",
+    "400": "Correct caller payload; do not call TechWolf.",
+    "401": "Stop and authenticate.",
+    "403": "Stop; do not broaden access automatically.",
+    "404": "Route to role/population mapping review.",
+    "429": "Retry according to TechWolf guidance; honor Retry-After if provided.",
+    "501": "Adapter not configured (current app/main.py scaffold). Treat as source unavailable; do not fabricate evidence.",
+    "502": "Log correlation ID; safe retry/exception path.",
+    "504": "Safe retry within configured policy; otherwise return exception."
+  },
+  "audit": "Record the service call/audit reference in the case orchestration log (v6 §14)."
+}

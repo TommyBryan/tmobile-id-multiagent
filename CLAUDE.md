@@ -31,12 +31,18 @@ tmobile-id-multiagent/
 │   └── main.py                      # Skills Data Service scaffold, verbatim from v6 §8
 ├── agents/
 │   ├── intake/                      # prompt.md (verbatim v6 pp. 3–10) + contract.json
-│   └── discovery/                   # prompt.md (verbatim v6 pp. 3, 10–17, 26–27) + contract.json
+│   ├── discovery/                   # prompt.md (verbatim v6 pp. 3, 10–17, 26–27) + contract.json
+│   │   └── tools/
+│   │       └── get_skill_evidence.json  # v6 §13 tool contract → maps args onto the §5.4 request
+│   └── learner_data/                # prompt.md (verbatim v6 pp. 3, 29–34) + contract.json
 ├── schemas/
-│   └── canonical/                   # JSON Schemas for the 7 canonical objects (verbatim from v6)
+│   ├── canonical/                   # JSON Schemas for the 7 canonical objects (verbatim from v6)
+│   └── services/
+│       └── skill_evidence_request.schema.json  # SkillEvidenceRequest, verbatim v6 §5.4 (p. 20)
 ├── tests/
 │   ├── test_canonical_schemas.py    # Checks the 7 schemas are valid Draft 2020-12 (stdlib unittest)
-│   └── test_agent_contracts.py      # Checks agent contracts: $refs resolve, gates not self-satisfiable
+│   └── test_agent_contracts.py      # Agent contracts ($refs resolve, gates not self-satisfiable,
+│                                     # Learner Data read-only) + get_skill_evidence ↔ §5.4 mapping
 ├── docs/
 │   └── source/                      # The two source PDFs (v6 + v3), plus doc.txt placeholder
 ├── requirements.txt                 # fastapi, uvicorn[standard], pydantic, jsonschema,
@@ -50,8 +56,8 @@ tmobile-id-multiagent/
 └── CLAUDE.md                        # this file
 ```
 
-This repo currently holds the Skills Data Service build, the canonical schemas, and the Intake and
-Discovery agent definitions. It is not yet the full multi-agent mesh; the remaining agents,
+This repo currently holds the Skills Data Service build, the canonical schemas, the Skill Evidence
+Request schema, and the Intake, Discovery and Learner Data agent definitions. It is not yet the full multi-agent mesh; the remaining agents,
 `orchestrator/`, and the other services come later — see
 `project-structure-v2.md` for the planned full-repo tree and what exists vs. what's planned.
 
@@ -105,8 +111,16 @@ notes two defects in the old v3 contract. Copy schemas from the PDF text, never 
       gates, must-never rules, orchestrator checks). Tested by `tests/test_agent_contracts.py`.
       Source discrepancies are listed under "Implementation notes" at the end of each prompt.md
       and tracked as P1–P6 / D1–D4 in **⚠️ Known problems & open decisions**
-- [ ] Agent-specific (non-canonical) output schemas → `schemas/agents/`; Skill Evidence Request
-      (v6 §5.4) → `schemas/services/`
+- [x] `agents/learner_data/`: `prompt.md` (verbatim, checked against the PDF text) + read-only
+      `contract.json` (Workday/OnPoint read tools, per-case caching, conflict handling). The
+      output schema is blocked by **P7**; see P7–P8 and D7
+- [x] `schemas/services/skill_evidence_request.schema.json`: extracted programmatically from the v6
+      §5.4 text (not retyped); the §5.3 template validates against it
+- [x] `agents/discovery/tools/get_skill_evidence.json`: the v6 §13 tool contract. It maps each
+      argument to a §5.4 request field and fixes `requesting_component` and `options` in the
+      orchestrator, so Discovery can't widen scope. It also covers status handling for
+      §12 + 501. Tested in `tests/test_agent_contracts.py` (16 tests total, all passing)
+- [ ] Agent-specific (non-canonical) output schemas → `schemas/agents/`
 - [ ] No orchestrator, no runnable agents (no LLM runtime chosen), no Docker yet
 
 ---
@@ -142,7 +156,10 @@ instead, e.g. `~~P2 …~~ — resolved 2026-12-01: <how>`.
 | P3 | Discovery has two classification taxonomies: 5 classes (Critical Instruction 4, template, Root-Cause Classifier) and 13 (CLASSIFICATION line). The schema lists the 13 only in a `description`, with no `enum`. | v6 pp. 11–14 | The 13 are carried in `allowed_root_cause_types`; orchestrator check `root_cause_type_allowed` enforces them (Implementation note 1) | Building the orchestrator's output validation |
 | P4 | Discovery has two question chains: A–J (system prompt) and Q1–Q5 (template). The scorecard's "all five core questions" refers to Q1–Q5. | v6 pp. 11–12, 17 | Both kept (Implementation note 2) | Writing Discovery evals |
 | P5 | The Diagnosis Object schema `title` is a leaked heading: `"## 5. Learner/Org Context (from Learner Data Agent) JSON Schema"`. | v6 p. 14 | Kept verbatim; annotation only. Fix only if the user decides to | User decision |
-| P6 | Intake and Discovery output formats are given as Markdown records, but the machine contract is JSON. | v6 pp. 6, 12 | JSON is the runtime output; Markdown is a human-readable view. Discovery "Section 8 non-empty" = `open_questions` has real entries | Building the orchestrator |
+| P6 | Intake, Discovery and Learner Data output formats are given as Markdown records, but the machine contract is JSON. | v6 pp. 6, 12, 30 | JSON is the runtime output; Markdown is a human-readable view. Discovery "Section 8 non-empty" = `open_questions` has real entries | Building the orchestrator |
+| **P7** | **Blocking.** The Learner Context Object schema's `completion_patterns` has a single property literally named `"[program/cohort]"` that is `required`, with `additionalProperties: false`. A template placeholder leaked into the schema, so any real object keyed by program/cohort fails validation. This is the same kind of defect v6 reports (and fixes) for the old v3 `proficiency_distribution`, but v6 doesn't mention this one. v3 has it too. | v6 p. 32 | Kept verbatim in `schemas/canonical/learner_context_object.schema.json`; flagged in `agents/learner_data/prompt.md` note 1 and `contract.json` → `orchestrator_checks.schema_valid`. Likely fix: `"additionalProperties": {"type": "string"}` with no `required`, needs the user's approval | **Before the orchestrator validates Learner Data output** |
+| P8 | The Learner Context Object schema doesn't match the canonical field list (p. 3): no `required_attributes`, no `recent_org_changes` (Critical Instruction 3 / Markdown "Recent Org Changes"), and no field-level source/freshness (Rule 3). `source_freshness` dates are free strings. | v6 pp. 3, 29–32 | Kept verbatim. Org changes / provenance can only go in `work_context` or `limitations` (prompt.md notes 2–3) | With the P7 fix (one schema decision) |
+| P9 | `app/main.py` §8 Pydantic models are looser than the §5.4 schema: no `requesting_component` enum, no `minLength`, empty-string defaults, and `aggregate_only=false` gives a 403 instead of a 400 schema rejection. | v6 §5.4 vs §8 | `app/main.py` kept verbatim; `schemas/services/skill_evidence_request.schema.json` is the stricter contract | Implementing the Skills Data Service request validation |
 
 ### B. Decisions needed from the user (values the docs don't define)
 
@@ -154,6 +171,9 @@ instead, e.g. `~~P2 …~~ — resolved 2026-12-01: <how>`.
 | D4 | Discovery's minimum evidence threshold and high-risk diagnosis criteria | `agents/discovery/contract.json` → `configuration_required` | None |
 | D5 | LLM runtime / agent framework | — | Agents can't run until it's chosen |
 | D6 | Test framework, plus FastAPI `TestClient`'s dependency (`httpx`) for API tests | — | stdlib `unittest` only; ask before adding |
+| D7 | Learner Data: which fields each caller may receive, the staleness window, and the minimum population size for patterns | `agents/learner_data/contract.json` → `caller_field_scopes`, `caching.staleness_window`, `configuration_required` | `null`; must be agreed before the agent runs |
+| D8 | Skills Data Service options: `minimum_population_coverage`, `freshness_days`, `max_results` | `agents/discovery/tools/get_skill_evidence.json` → `fixed_by_orchestrator` | v6 §5.3 template values 0.65 / 30 / 10 (examples, not confirmed) |
+| D9 | How to fix P7/P8 (canonical schema change vs. keeping it verbatim) | `schemas/canonical/learner_context_object.schema.json` | Verbatim; Learner Data output can't validate with real data |
 
 ### C. Environment and implementation issues
 
@@ -179,12 +199,13 @@ orchestrator/                 # code: validates every output against schemas/, e
 
 1. ~~`schemas/canonical/` — the 7 objects~~ (done)
 2. ~~`agents/intake/` and `agents/discovery/` — `prompt.md` + `contract.json`~~ (done)
-3. `agents/learner_data/` + the Skills Data Service tool contract for Discovery (v6 §13)
+3. ~~`agents/learner_data/` + the Skills Data Service tool contract for Discovery (v6 §13)~~ (done;
+   P7 blocks Learner Data schema validation until D9 is decided)
 4. Minimal orchestrator: Intake → Discovery, schema validation, stop at Diagnosis acceptance gate
 5. Remaining agents in lifecycle order
 
 Open decision: the docs don't name the LLM runtime/agent framework — needed before agents run.
-Run tests with: `.venv/bin/python -m unittest discover tests -v`
+Run tests with: `.venv/bin/python -m unittest discover tests -v` (or `python3 -m unittest discover tests -v`)
 
 ---
 

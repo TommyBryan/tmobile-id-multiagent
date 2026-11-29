@@ -1,0 +1,105 @@
+{
+  "agent": "learner_data",
+  "display_name": "Learner Data Agent",
+  "role": "Identity & Context Layer",
+  "source": {
+    "document": "docs/source/T-Mobile_ID_Multi_Agent_Architecture_v6_Skills_Data_Service_API.pdf",
+    "pages": "3, 29-34"
+  },
+  "prompt": "agents/learner_data/prompt.md",
+  "access_mode": "read-only",
+  "trigger": [
+    "Called by the Discovery Agent early in the diagnostic chain to establish learner/org context.",
+    "Called by Brief-Writer, Scheduler/Batch, and Notification/Nudge agents whenever current role, org, manager, or history data is needed."
+  ],
+  "allowed_callers": [
+    "discovery",
+    "brief_writer",
+    "scheduler_batch",
+    "notification_nudge"
+  ],
+  "inputs": [
+    {"name": "case_id", "description": "OnPoint case ID the pull is scoped to (Global Rule 4)", "required": true},
+    {"name": "requesting_agent", "description": "One of allowed_callers", "required": true},
+    {"name": "population_identifiers", "description": "Population identifiers", "required": true},
+    {"name": "purpose", "description": "The requesting agent's decision, used to apply minimum-necessary field scope", "required": true},
+    {"name": "authorization_policy", "description": "Authorization and data-minimization policy", "required": true}
+  ],
+  "output": {
+    "object": "Learner Context Object",
+    "schema": {"$ref": "../../schemas/canonical/learner_context_object.schema.json"},
+    "owner": "learner_data",
+    "canonical": true
+  },
+  "sub_agents": [
+    "source_retrieval",
+    "learner_pattern_analysis"
+  ],
+  "allowed_tools": [
+    {
+      "name": "workday_read",
+      "system": "Workday",
+      "access": "read-only",
+      "source_of_truth_for": ["role", "org hierarchy", "manager relationships"],
+      "scope": "Minimum necessary fields for the requesting agent's decision; never a full personnel record.",
+      "source": "v6 Learner Data Critical Instructions 1-2; Rules 1, 7"
+    },
+    {
+      "name": "onpoint_learning_history_read",
+      "system": "OnPoint",
+      "access": "read-only",
+      "source_of_truth_for": ["prior enrollments", "completions", "past interventions"],
+      "scope": "Learning history for the case's target population only.",
+      "source": "v6 Learner Data Critical Instruction 1; Rule 7"
+    }
+  ],
+  "forbidden_actions": [
+    "write_workday",
+    "write_onpoint",
+    "return_full_personnel_record",
+    "infer_sensitive_traits",
+    "use_protected_attributes_for_learning_decisions"
+  ],
+  "caching": {
+    "scope": "per case",
+    "rule": "Cache pulls for the life of a case; re-pull only if a downstream request is separated from the last pull by more than the agreed staleness window.",
+    "staleness_window": null,
+    "source": "v6 Learner Data Critical Instruction 4; Wiring / Hand-off Notes"
+  },
+  "conflict_handling": {
+    "workday_onpoint_mismatch": "Flag the conflict in data_conflicts; never silently pick one source or guess.",
+    "source_unavailable": "Say so explicitly in limitations; do not fabricate fields.",
+    "small_population": "Flag statistical-validity limitation in limitations; do not claim patterns."
+  },
+  "caller_field_scopes": {
+    "discovery": null,
+    "brief_writer": null,
+    "scheduler_batch": null,
+    "notification_nudge": null,
+    "_note": "Not specified in source docs. Must be agreed before the agent runs (CLAUDE.md D7)."
+  },
+  "human_gates": [],
+  "human_gates_note": "The source defines no human/governance gate for this read-only agent. Protected-attribute use requires explicit policy authorization (Rule 5), which the agent cannot grant itself.",
+  "must_never": [
+    "Modify Workday or OnPoint source-system records.",
+    "Return more fields than the requesting agent's decision needs, or a full personnel record.",
+    "Silently pick one source when Workday and OnPoint disagree.",
+    "Infer sensitive traits, or use protected attributes for learning decisions unless explicitly authorized by policy and required for lawful accessibility/accommodation workflows.",
+    "Return individual-level data where aggregate population context suffices for a design decision.",
+    "Ignore missing data or an unavailable source instead of flagging it.",
+    "Claim patterns from samples too small to be meaningful, or present correlation as causation.",
+    "Fabricate missing facts, data, or system states."
+  ],
+  "orchestrator_checks": [
+    {"id": "schema_valid", "rule": "Output validates against schemas/canonical/learner_context_object.schema.json. NOTE: blocked by CLAUDE.md P7 — the schema requires the literal key '[program/cohort]' in completion_patterns."},
+    {"id": "caller_allowed", "rule": "requesting_agent must be in allowed_callers."},
+    {"id": "case_scoped", "rule": "Every pull is bound to a case_id; cached record is reused within the staleness window."},
+    {"id": "freshness_recorded", "rule": "source_freshness.workday and source_freshness.onpoint must be non-empty (a pull date, or an explicit unavailable statement mirrored in limitations)."},
+    {"id": "limitations_present", "rule": "limitations must be non-empty (an explicit limitation or 'None')."}
+  ],
+  "configuration_required": [
+    {"key": "staleness_window", "status": "not specified in source docs ('agreed staleness window')"},
+    {"key": "caller_field_scopes", "status": "not specified in source docs"},
+    {"key": "minimum_population_size_for_patterns", "status": "not specified in source docs"}
+  ]
+}
