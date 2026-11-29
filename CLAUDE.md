@@ -1,7 +1,25 @@
 # CLAUDE.md — T-Mobile L&D Multi-Agent Ecosystem
 
 This file gives Claude Code persistent context for this repo. Read this first in every session
-before writing or changing code.
+before writing or changing code. Always review **⚠️ Known problems & open decisions** before
+starting a task, and keep this file updated as described in **Maintaining this file**.
+
+---
+
+## Maintaining this file (required on every task)
+
+Update `CLAUDE.md` in the same commit as any change, for every task, before reporting the task
+done. At minimum:
+
+1. **Current repo layout**: add, move or remove entries for any files or directories changed.
+2. **Current status**: tick completed items and add new ones, with test files and caveats.
+3. **Known problems & open decisions**: add every new source-document problem (P#), decision
+   needed (D#) or environment issue. Mark resolved items with the date and resolution; never
+   delete them.
+4. **Next steps**: strike through finished steps and adjust the plan if it changed.
+5. **Confirmed dependencies**: update if a dependency was added (only after the user approved it).
+
+If a task changes nothing in this file's sections, say so explicitly in the task summary.
 
 ---
 
@@ -86,6 +104,7 @@ notes two defects in the old v3 contract. Copy schemas from the PDF text, never 
       PDF text) + `contract.json` (inputs/outputs `$ref` canonical schemas, allowed tools, human
       gates, must-never rules, orchestrator checks). Tested by `tests/test_agent_contracts.py`.
       Source discrepancies are listed under "Implementation notes" at the end of each prompt.md
+      and tracked as P1–P6 / D1–D4 in **⚠️ Known problems & open decisions**
 - [ ] Agent-specific (non-canonical) output schemas → `schemas/agents/`; Skill Evidence Request
       (v6 §5.4) → `schemas/services/`
 - [ ] No orchestrator, no runnable agents (no LLM runtime chosen), no Docker yet
@@ -108,22 +127,40 @@ and this project is being built incrementally, one confirmed layer at a time.
 
 ---
 
-## Known issues / open decisions
+## ⚠️ Known problems & open decisions — DO NOT FORGET
+
+Review this section at the start of every task. When a task touches any item below, resolve it or
+carry it forward. Never drop an item silently; strike it through with the date and resolution
+instead, e.g. `~~P2 …~~ — resolved 2026-12-01: <how>`.
+
+### A. Problems in the source PDFs (verbatim text kept; resolution recorded here)
+
+| ID | Problem | Where | Current handling | Revisit when |
+|---|---|---|---|---|
+| P1 | Misplaced "ADDITIONAL EXECUTION / GOVERNANCE RULES" 7–12 block ("Operate as a design agent only…") sits in the Intake section. It belongs to the Learning Architecture Agent; v3's Intake section doesn't have it. | v6 p. 6 | Left out of `agents/intake/prompt.md` (Implementation note 1) | Building `agents/learning_architecture/`: copy the block there |
+| P2 | Intake's Critical Instruction 5 and Markdown template use "Logistics-Scheduling", "Duplicate" and "Merge-Close". None of these is in the schema's `request_type` / `routing_decision` enums. | v6 pp. 6–9 | Schema enums win; a suspected duplicate → `duplicate_case_flag=true` + `routing_decision="Human Review"` (Implementation note 3) | Building the orchestrator's Intake routing |
+| P3 | Discovery has two classification taxonomies: 5 classes (Critical Instruction 4, template, Root-Cause Classifier) and 13 (CLASSIFICATION line). The schema lists the 13 only in a `description`, with no `enum`. | v6 pp. 11–14 | The 13 are carried in `allowed_root_cause_types`; orchestrator check `root_cause_type_allowed` enforces them (Implementation note 1) | Building the orchestrator's output validation |
+| P4 | Discovery has two question chains: A–J (system prompt) and Q1–Q5 (template). The scorecard's "all five core questions" refers to Q1–Q5. | v6 pp. 11–12, 17 | Both kept (Implementation note 2) | Writing Discovery evals |
+| P5 | The Diagnosis Object schema `title` is a leaked heading: `"## 5. Learner/Org Context (from Learner Data Agent) JSON Schema"`. | v6 p. 14 | Kept verbatim; annotation only. Fix only if the user decides to | User decision |
+| P6 | Intake and Discovery output formats are given as Markdown records, but the machine contract is JSON. | v6 pp. 6, 12 | JSON is the runtime output; Markdown is a human-readable view. Discovery "Section 8 non-empty" = `open_questions` has real entries | Building the orchestrator |
+
+### B. Decisions needed from the user (values the docs don't define)
+
+| ID | Decision | Where it's declared | Placeholder until decided |
+|---|---|---|---|
+| D1 | Intake urgency/impact rubric weights and thresholds | `agents/intake/contract.json` → `configuration_required` | None; must be supplied before Intake runs |
+| D2 | Duplicate-confidence threshold and "recently closed" window | `agents/intake/contract.json` → `configuration_required` | None |
+| D3 | Routing for Compliance, Reporting/Analytics and Other request types | `agents/intake/contract.json` → `routing.unmapped_types` | Human Review |
+| D4 | Discovery's minimum evidence threshold and high-risk diagnosis criteria | `agents/discovery/contract.json` → `configuration_required` | None |
+| D5 | LLM runtime / agent framework | — | Agents can't run until it's chosen |
+| D6 | Test framework, plus FastAPI `TestClient`'s dependency (`httpx`) for API tests | — | stdlib `unittest` only; ask before adding |
+
+### C. Environment and implementation issues
 
 - The `.venv` was renamed from `venv` after creation, so its scripts' shebangs point to the old
   path and bare `uvicorn` fails. Run via the interpreter instead, or recreate the venv:
-  `.venv/bin/python -m uvicorn app.main:app --reload`
-- Writing tests needs a new dependency: FastAPI's `TestClient` requires `httpx2`, and no test
-  framework is chosen yet. Ask before adding either.
-- The Diagnosis Object schema's `title` in the source doc is
-  `"## 5. Learner/Org Context (from Learner Data Agent) JSON Schema"` (a template leak). Kept
-  verbatim; annotation only, doesn't affect validation. Fix only if the user decides to.
-- v6 p. 6: the Intake section contains a misplaced "ADDITIONAL EXECUTION / GOVERNANCE RULES" 7–12
-  block that belongs to the Learning Architecture Agent. It is left out of `agents/intake/prompt.md`
-  and should go into `agents/learning_architecture/` when that agent is built.
-- Configuration the docs don't define yet: the Intake urgency rubric weights, the duplicate-confidence
-  threshold, Discovery's minimum evidence threshold and high-risk criteria, and the routing for
-  Compliance / Reporting/Analytics / Other requests (see each `contract.json`).
+  `.venv/bin/python -m uvicorn app.main:app --reload`. (`.venv` is gitignored, so a fresh clone
+  has none; `python3 -m unittest discover tests -v` works with system Python.)
 - `authorize_request()` must be replaced with real Entra ID app-only token / scope / case
   authorization before the service handles anything real.
 
